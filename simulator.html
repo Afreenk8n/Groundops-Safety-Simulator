@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>GroundOps Simulator - Clean UI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+:root {
+  --bg:#1a1f2e; --panel:#141824; --card:#1e2538; --border:#2a3050;
+  --accent:#4fc3f7; --green:#26d07c; --red:#f55; --amber:#f5a623;
+  --purple:#a78bfa; --text:#e8eaf6; --muted:#7b8bb2;
+}
+body { background:var(--bg); color:var(--text); font-family:'Rajdhani',sans-serif; height:100vh; display:flex; flex-direction:column; overflow:hidden; }
+
+.top-bar { display:flex; align-items:center; gap:12px; padding:7px 16px; background:var(--panel); border-bottom:1px solid var(--border); flex-shrink:0; }
+.timer { font-family:'Share Tech Mono',monospace; font-size:1.2rem; color:var(--accent); background:rgba(79,195,247,.1); border:1px solid rgba(79,195,247,.3); border-radius:6px; padding:3px 12px; }
+.mode-badge { font-size:.8rem; font-weight:600; background:rgba(167,139,250,.12); border:1px solid rgba(167,139,250,.35); color:var(--purple); border-radius:20px; padding:3px 12px; }
+.mode-badge span { color:#fff; }
+.score-pill { margin-left:auto; font-size:.82rem; color:var(--muted); font-family:'Share Tech Mono',monospace; }
+.score-pill span { color:var(--green); font-weight:700; }
+
+.main-container { display:flex; flex:1; overflow:hidden; }
+
+.sim-map { flex:1; position:relative; overflow:hidden; background:#192216; }
+.airport-svg { position:absolute; inset:0; width:100%; height:100%; }
+
+.entity {
+  position:absolute; display:flex; flex-direction:column; align-items:center;
+  transform:translate(-50%,-50%);
+  transition: none;
+  z-index:20; pointer-events:none;
+}
+.entity-icon { font-size:1.4rem; filter:drop-shadow(0 0 5px rgba(255,255,255,.4)); }
+.entity.held .entity-icon { filter:drop-shadow(0 0 9px var(--amber)); animation:blink 1s ease-in-out infinite; }
+.entity.on-rwy .entity-icon { filter:drop-shadow(0 0 12px var(--red)); }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:.4} }
+.entity-label { font-family:'Share Tech Mono',monospace; font-size:.58rem; color:var(--accent); background:rgba(0,0,0,.72); border:1px solid rgba(79,195,247,.3); border-radius:3px; padding:1px 4px; margin-top:2px; white-space:nowrap; }
+.entity.held .entity-label   { color:var(--amber); border-color:rgba(245,166,35,.4); }
+.entity.on-rwy .entity-label { color:var(--red);   border-color:rgba(255,85,85,.4); }
+
+/* Main map flash overlay (optional to keep, but cards are now fixed) */
+.conflict-overlay { display:none; position:absolute; inset:0; border:3px solid var(--red); pointer-events:none; z-index:30; animation:cflash .35s infinite; }
+.conflict-overlay.show { display:block; }
+@keyframes cflash { 0%,100%{opacity:1} 50%{opacity:0} }
+
+.atc-panel { width:308px; background:var(--panel); border-left:1px solid var(--border); display:flex; flex-direction:column; overflow:hidden; flex-shrink:0; }
+.atc-header { padding:11px 14px; border-bottom:1px solid var(--border); }
+.atc-header h2 { font-family:'Share Tech Mono',monospace; font-size:.8rem; color:var(--accent); letter-spacing:.12em; }
+.atc-stats { font-size:.75rem; color:var(--muted); margin-top:2px; }
+.cards-list { flex:1; overflow-y:auto; padding:8px; display:flex; flex-direction:column; gap:7px; }
+.cards-list::-webkit-scrollbar { width:3px; }
+.cards-list::-webkit-scrollbar-thumb { background:var(--border); border-radius:2px; }
+
+.card { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:9px 11px; transition:border-color .2s; }
+.card:hover { border-color:rgba(79,195,247,.3); }
+
+/* FIXED: Red border and flashing animation removed from cards */
+.card.conflict { border-color: var(--border); }
+
+.card-head { display:flex; align-items:center; gap:7px; margin-bottom:5px; }
+.card-icon { font-size:1rem; }
+.card-name { font-weight:700; font-size:.95rem; letter-spacing:.03em; flex:1; }
+
+.badge { font-family:'Share Tech Mono',monospace; font-size:.6rem; border-radius:4px; padding:2px 6px; font-weight:600; letter-spacing:.05em; }
+.badge.waiting  { background:rgba(123,139,178,.12); color:var(--muted);  border:1px solid rgba(123,139,178,.3); }
+.badge.taxiing  { background:rgba(79,195,247,.12);  color:var(--accent); border:1px solid rgba(79,195,247,.3); }
+.badge.holding  { background:rgba(245,166,35,.12);  color:var(--amber);  border:1px solid rgba(245,166,35,.35); }
+.badge.crossing { background:rgba(167,139,250,.12); color:var(--purple); border:1px solid rgba(167,139,250,.35); }
+.badge.on-rwy   { background:rgba(255,85,85,.12);   color:var(--red);    border:1px solid rgba(255,85,85,.35); }
+.badge.moving   { background:rgba(38,208,124,.12);  color:var(--green);  border:1px solid rgba(38,208,124,.3); }
+
+.card-meta { font-size:.72rem; color:var(--muted); margin-bottom:5px; font-family:'Share Tech Mono',monospace; }
+.card-cmd  { font-size:.75rem; color:var(--muted); margin-bottom:7px; }
+.card-cmd strong { color:var(--text); }
+
+.btn-group { display:flex; flex-wrap:wrap; gap:4px; }
+.btn { font-family:'Rajdhani',sans-serif; font-size:.73rem; font-weight:600; letter-spacing:.04em; border:none; border-radius:5px; padding:4px 9px; cursor:pointer; transition:opacity .15s,transform .1s; }
+.btn:active { transform:scale(.95); }
+.btn.hold  { background:rgba(245,85,85,.18);   color:#f88;    border:1px solid rgba(245,85,85,.4); }
+.btn.cont  { background:rgba(38,208,124,.18);  color:#5ef0a5; border:1px solid rgba(38,208,124,.4); }
+.btn.cross { background:rgba(167,139,250,.18); color:#c4b5fd; border:1px solid rgba(167,139,250,.4); }
+.btn.enter { background:rgba(245,166,35,.18);  color:#fbbf24; border:1px solid rgba(245,166,35,.4); }
+.btn.exit  { background:rgba(79,195,247,.18);  color:var(--accent); border:1px solid rgba(79,195,247,.4); }
+
+.event-log { background:var(--panel); border-top:1px solid var(--border); height:96px; overflow-y:auto; flex-shrink:0; }
+.event-log::-webkit-scrollbar { width:3px; }
+.log-hdr { padding:5px 14px 3px; font-family:'Share Tech Mono',monospace; font-size:.68rem; color:var(--green); letter-spacing:.1em; position:sticky; top:0; background:var(--panel); border-bottom:1px solid var(--border); }
+.log-list { list-style:none; padding:3px 14px 5px; font-family:'Share Tech Mono',monospace; font-size:.68rem; }
+.log-list li { padding:2px 0; border-bottom:1px solid rgba(42,48,80,.5); }
+.lt{color:var(--muted);} .le{color:var(--accent);} .la{color:var(--text);}
+.log-list li.warn   .la { color:var(--amber); }
+.log-list li.danger .la { color:var(--red); font-weight:700; }
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <div class="timer" id="timerDisplay">00:00</div>
+  <div class="mode-badge">Level 2: <span>Medium Complexity</span></div>
+  <div class="score-pill">Score: <span id="scoreVal">100</span></div>
+</div>
+
+<div class="main-container">
+  <div class="sim-map" id="simMap">
+    <div class="conflict-overlay" id="conflictOverlay"></div>
+    <svg class="airport-svg" viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+      <rect width="1000" height="600" fill="#172016"/>
+      <rect x="0" y="210" width="1000" height="28" fill="#1f3a25"/>
+      <line x1="0" y1="224" x2="1000" y2="224" stroke="#e8a020" stroke-width="1.2" stroke-dasharray="18,13"/>
+      <rect x="0" y="358" width="1000" height="28" fill="#1f3a25"/>
+      <line x1="0" y1="372" x2="1000" y2="372" stroke="#e8a020" stroke-width="1.2" stroke-dasharray="18,13"/>
+      <rect x="88"  y="170" width="20" height="230" fill="#1f3a25"/>
+      <rect x="228" y="170" width="20" height="230" fill="#1f3a25"/>
+      <rect x="398" y="170" width="20" height="230" fill="#1f3a25"/>
+      <rect x="568" y="170" width="20" height="230" fill="#1f3a25"/>
+      <rect x="738" y="170" width="20" height="230" fill="#1f3a25"/>
+      <rect x="888" y="170" width="20" height="230" fill="#1f3a25"/>
+      <rect x="0" y="268" width="1000" height="50" fill="#32384e"/>
+      <line x1="0" y1="293" x2="1000" y2="293" stroke="white" stroke-width="2.5" stroke-dasharray="36,22"/>
+      <text x="55" y="290" fill="white" font-family="monospace" font-size="14" font-weight="bold" opacity=".8">28L</text>
+      <text x="908" y="290" fill="white" font-family="monospace" font-size="14" font-weight="bold" opacity=".8">10R</text>
+      <rect x="75"  y="50"  width="850" height="135" fill="#21293a" rx="5"/>
+      <text x="500" y="142" fill="#4fc3f7" font-family="monospace" font-size="12" text-anchor="middle" opacity=".7">TERMINAL A</text>
+    </svg>
+
+    <div class="entity held" id="ent-av201" style="left:10%;top:37%"><div class="entity-icon">✈️</div><div class="entity-label">AV-201</div></div>
+    <div class="entity held" id="ent-av202" style="left:75%;top:62%"><div class="entity-icon">✈️</div><div class="entity-label">AV-202</div></div>
+    <div class="entity held" id="ent-av203" style="left:41%;top:37%"><div class="entity-icon">✈️</div><div class="entity-label">AV-203</div></div>
+    <div class="entity held" id="ent-bus01" style="left:91%;top:62%"><div class="entity-icon">🚐</div><div class="entity-label">BUS-01</div></div>
+    <div class="entity held" id="ent-fuel01" style="left:3%;top:37%"><div class="entity-icon">🚛</div><div class="entity-label">FUEL-01</div></div>
+    <div class="entity held" id="ent-emg01" style="left:10%;top:62%"><div class="entity-icon">🚑</div><div class="entity-label">EMG-01</div></div>
+  </div>
+
+  <div class="atc-panel">
+    <div class="atc-header"><div class="atc-stats" id="atcStats">6 active &bull; 0 completed</div></div>
+    <div class="cards-list">
+      <!-- Card Templates -->
+      <div class="card" id="card-av201">
+        <div class="card-head"><span class="card-icon">✈</span><span class="card-name">AV-201</span><span class="badge holding" id="badge-av201">holding</span></div>
+        <div class="card-meta" id="next-av201">⏱ RWY 28L start → heading 10R</div>
+        <div class="card-cmd">Cmd: <strong id="cmd-av201">HOLD</strong></div>
+        <div class="btn-group">
+          <button class="btn hold" onclick="cmdHold('av201')">Hold</button>
+          <button class="btn cont" onclick="cmdCont('av201')">Continue</button>
+          <button class="btn enter" onclick="cmdEnter('av201')">Enter RWY</button>
+          <button class="btn exit" onclick="cmdExit('av201')">Exit RWY</button>
+        </div>
+      </div>
+      <div class="card" id="card-av202">
+        <div class="card-head"><span class="card-icon">✈</span><span class="card-name">AV-202</span><span class="badge holding" id="badge-av202">holding</span></div>
+        <div class="card-meta" id="next-av202">⏱ RWY mid → heading 28L</div>
+        <div class="card-cmd">Cmd: <strong id="cmd-av202">HOLD</strong></div>
+        <div class="btn-group">
+          <button class="btn hold" onclick="cmdHold('av202')">Hold</button>
+          <button class="btn cont" onclick="cmdCont('av202')">Continue</button>
+          <button class="btn enter" onclick="cmdEnter('av202')">Enter RWY</button>
+          <button class="btn exit" onclick="cmdExit('av202')">Exit RWY</button>
+        </div>
+      </div>
+      <div class="card" id="card-av203">
+        <div class="card-head"><span class="card-icon">✈</span><span class="card-name">AV-203</span><span class="badge holding" id="badge-av203">holding</span></div>
+        <div class="card-meta" id="next-av203">⏱ RWY 10R end → heading 28L</div>
+        <div class="card-cmd">Cmd: <strong id="cmd-av203">HOLD</strong></div>
+        <div class="btn-group">
+          <button class="btn hold" onclick="cmdHold('av203')">Hold</button>
+          <button class="btn cont" onclick="cmdCont('av203')">Continue</button>
+          <button class="btn enter" onclick="cmdEnter('av203')">Enter RWY</button>
+          <button class="btn exit" onclick="cmdExit('av203')">Exit RWY</button>
+        </div>
+      </div>
+      <div class="card" id="card-bus01">
+        <div class="card-head"><span class="card-icon">🚐</span><span class="card-name">BUS-01</span><span class="badge holding" id="badge-bus01">holding</span></div>
+        <div class="card-meta" id="next-bus01">⏱ TWY-A ALPHA_A → heading east</div>
+        <div class="card-cmd">Cmd: <strong id="cmd-bus01">HOLD</strong></div>
+        <div class="btn-group">
+          <button class="btn hold" onclick="cmdHold('bus01')">Hold</button>
+          <button class="btn cont" onclick="cmdCont('bus01')">Continue</button>
+          <button class="btn cross" onclick="cmdCross('bus01')">Cross RWY</button>
+        </div>
+      </div>
+      <div class="card" id="card-fuel01">
+        <div class="card-head"><span class="card-icon">🚛</span><span class="card-name">FUEL-01</span><span class="badge holding" id="badge-fuel01">holding</span></div>
+        <div class="card-meta" id="next-fuel01">⏱ TWY-B BRAVO_E → heading west</div>
+        <div class="card-cmd">Cmd: <strong id="cmd-fuel01">HOLD</strong></div>
+        <div class="btn-group">
+          <button class="btn hold" onclick="cmdHold('fuel01')">Hold</button>
+          <button class="btn cont" onclick="cmdCont('fuel01')">Continue</button>
+          <button class="btn cross" onclick="cmdCross('fuel01')">Cross RWY</button>
+        </div>
+      </div>
+      <div class="card" id="card-emg01">
+        <div class="card-head"><span class="card-icon">🚑</span><span class="card-name">EMG-01</span><span class="badge holding" id="badge-emg01">holding</span></div>
+        <div class="card-meta" id="next-emg01">⏱ TWY-A ALPHA_E → heading west</div>
+        <div class="card-cmd">Cmd: <strong id="cmd-emg01">HOLD</strong></div>
+        <div class="btn-group">
+          <button class="btn hold" onclick="cmdHold('emg01')">Hold</button>
+          <button class="btn cont" onclick="cmdCont('emg01')">Continue</button>
+          <button class="btn cross" onclick="cmdCross('emg01')">Cross RWY</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="event-log">
+  <div class="log-hdr">● GROUND FREQUENCY LOG</div>
+  <ul class="log-list" id="logList">
+    <li><span class="lt">[00:00]</span> <span class="le">SYSTEM:</span> <span class="la">All units holding — awaiting ATC instructions</span></li>
+  </ul>
+</div>
+
+<script>
+/* ═══════════════════════════════════════════════════════════════
+   GROUNDOPS SIMULATOR — FULL ENGINE
+   Features:
+   • Axis-locked movement (no diagonal cuts through grass)
+   • Vehicles cross ONLY via named connector columns (pure vertical ✛)
+   • Exit RWY → plane slides to connector, exits to taxiway, then
+     TAKES OFF (flies off screen at speed)
+   • Collision → 💥 explosion, both held, EMG auto-dispatches to
+     a spot offset from the crash (won't touch the collided planes)
+   • EMG stops at dispatch point and waits for user Continue
+   • Score penalty, map flash, log entries — no popup
+═══════════════════════════════════════════════════════════════ */
+
+let seconds = 0, score = 100, completed = 0;
+const TOTAL = 6;
+const RWYY = 49, TWYA = 37, TWYB = 62;
+const XA=10, XB=24, XC=41, XD=58, XE=75;
+const CONNECTORS = [XA, XB, XC, XD, XE];
+
+setInterval(() => {
+  seconds++;
+  const m = String(Math.floor(seconds/60)).padStart(2,'0');
+  const s = String(seconds%60).padStart(2,'0');
+  document.getElementById('timerDisplay').textContent = `${m}:${s}`;
+}, 1000);
+
+/* ─────────────────────────────────────────────────────────────
+   UNIT DEFINITIONS
+   Aircraft paths:  taxiway → connector → RWYY (enter) → ... → connector → taxiway → takeoff
+   Vehicle paths:   taxiway → connector (pure vertical, no RWYY stop)
+───────────────────────────────────────────────────────────── */
+const units = {
+
+  // AV-201: TWY-A ALPHA_A → enter RWY → traverse right → takeoff off 10R end
+  av201: {
+    name:'AV-201', type:'aircraft', held:true, onRwy:false, done:false, flying:false,
+    cx:XA, cy:TWYA, tx:XA, ty:TWYA, wpIdx:0, speed:5, axisPhase:'x',
+    fullPath:[
+      {x:XA,   y:TWYA, label:'TWY-A ALPHA_A — hold short'},
+      {x:XA,   y:RWYY, label:'Enter RWY via ALPHA_A'},
+      {x:XB,   y:RWYY, label:'RWY →'},
+      {x:XC,   y:RWYY, label:'RWY →'},
+      {x:XD,   y:RWYY, label:'RWY →'},
+      {x:XE,   y:RWYY, label:'RWY → 10R end'},
+      {x:110,  y:RWYY, label:'Takeoff — departing 10R ✈', takeoff:true, goRight:true},
+    ]
+  },
+
+  // AV-202: TWY-B BRAVO_E → enter RWY → traverse left → takeoff off 28L end
+  av202: {
+    name:'AV-202', type:'aircraft', held:true, onRwy:false, done:false, flying:false,
+    cx:XE, cy:TWYB, tx:XE, ty:TWYB, wpIdx:0, speed:4.5, axisPhase:'x',
+    fullPath:[
+      {x:XE,   y:TWYB, label:'TWY-B BRAVO_E — hold short'},
+      {x:XE,   y:RWYY, label:'Enter RWY via BRAVO_E'},
+      {x:XD,   y:RWYY, label:'RWY ←'},
+      {x:XC,   y:RWYY, label:'RWY ←'},
+      {x:XB,   y:RWYY, label:'RWY ←'},
+      {x:XA,   y:RWYY, label:'RWY ← 28L end'},
+      {x:-10,  y:RWYY, label:'Takeoff — departing 28L ✈', takeoff:true, goRight:false},
+    ]
+  },
+
+  // AV-203: TWY-A ALPHA_C → enter RWY → traverse right → takeoff off 10R end
+  av203: {
+    name:'AV-203', type:'aircraft', held:true, onRwy:false, done:false, flying:false,
+    cx:XC, cy:TWYA, tx:XC, ty:TWYA, wpIdx:0, speed:4, axisPhase:'x',
+    fullPath:[
+      {x:XC,   y:TWYA, label:'TWY-A ALPHA_C — hold short'},
+      {x:XC,   y:RWYY, label:'Enter RWY via ALPHA_C'},
+      {x:XD,   y:RWYY, label:'RWY →'},
+      {x:XE,   y:RWYY, label:'RWY → 10R end'},
+      {x:110,  y:RWYY, label:'Takeoff — departing 10R ✈', takeoff:true, goRight:true},
+    ]
+  },
+
+  // BUS-01: TWY-B far east → pure vertical cross at BRAVO_B → TWY-A terminal
+  bus01: {
+    name:'BUS-01', type:'vehicle', held:true, onRwy:false, done:false,
+    cx:91, cy:TWYB, tx:91, ty:TWYB, wpIdx:0, speed:3, axisPhase:'x',
+    fullPath:[
+      {x:91, y:TWYB, label:'TWY-B far east'},
+      {x:XE, y:TWYB, label:'TWY-B BRAVO_E'},
+      {x:XD, y:TWYB, label:'TWY-B BRAVO_D'},
+      {x:XC, y:TWYB, label:'TWY-B BRAVO_C'},
+      {x:XB, y:TWYB, label:'TWY-B BRAVO_B — hold short'},
+      {x:XB, y:TWYA, label:'Cross via BRAVO_B ↑ → TWY-A'},  // pure vertical, no RWYY
+      {x:XC, y:TWYA, label:'TWY-A ALPHA_C'},
+      {x:XD, y:TWYA, label:'TWY-A ALPHA_D — terminal'},
+    ]
+  },
+
+  // FUEL-01: TWY-A far west → pure vertical cross at ALPHA_D → TWY-B Fuel Depot
+  fuel01: {
+    name:'FUEL-01', type:'vehicle', held:true, onRwy:false, done:false,
+    cx:3, cy:TWYA, tx:3, ty:TWYA, wpIdx:0, speed:2.5, axisPhase:'x',
+    fullPath:[
+      {x:3,  y:TWYA, label:'TWY-A far west'},
+      {x:XA, y:TWYA, label:'TWY-A ALPHA_A'},
+      {x:XB, y:TWYA, label:'TWY-A ALPHA_B'},
+      {x:XC, y:TWYA, label:'TWY-A ALPHA_C'},
+      {x:XD, y:TWYA, label:'TWY-A ALPHA_D — hold short'},
+      {x:XD, y:TWYB, label:'Cross via ALPHA_D ↓ → TWY-B'},  // pure vertical
+      {x:XE, y:TWYB, label:'TWY-B BRAVO_E — Fuel Depot'},
+    ]
+  },
+
+  // EMG-01: TWY-B BRAVO_A → pure vertical cross at BRAVO_E → TWY-A GATE 7
+  emg01: {
+    name:'EMG-01', type:'vehicle', held:true, onRwy:false, done:false,
+    cx:XA, cy:TWYB, tx:XA, ty:TWYB, wpIdx:0, speed:6, axisPhase:'x',
+    fullPath:[
+      {x:XA, y:TWYB, label:'TWY-B BRAVO_A'},
+      {x:XB, y:TWYB, label:'TWY-B BRAVO_B'},
+      {x:XC, y:TWYB, label:'TWY-B BRAVO_C'},
+      {x:XD, y:TWYB, label:'TWY-B BRAVO_D'},
+      {x:XE, y:TWYB, label:'TWY-B BRAVO_E — hold short'},
+      {x:XE, y:TWYA, label:'Cross via BRAVO_E ↑ → TWY-A'}, // pure vertical
+      {x:XD, y:TWYA, label:'TWY-A ALPHA_D'},
+      {x:XC, y:TWYA, label:'TWY-A ALPHA_C — GATE 7'},
+    ]
+  },
+};
+
+/* ─────────────────────────────────────────────────────────────
+   HELPERS
+───────────────────────────────────────────────────────────── */
+const el  = id => document.getElementById(id);
+const ent = id => el('ent-' + id);
+function setBadge(id, cls, text) { const b=el('badge-'+id); b.className='badge '+cls; b.textContent=text; }
+function setCmd(id, t)  { el('cmd-'+id).textContent = t; }
+function setNext(id, t) { el('next-'+id).textContent = '⏱ '+t; }
+function setHeldVis(id, on) {
+  on ? (ent(id).classList.add('held'), ent(id).classList.remove('on-rwy'))
+     : ent(id).classList.remove('held');
+}
+function setRwyVis(id, on) {
+  on ? (ent(id).classList.add('on-rwy'), ent(id).classList.remove('held'))
+     : ent(id).classList.remove('on-rwy');
+}
+
+/* ─────────────────────────────────────────────────────────────
+   AXIS-LOCKED MOVEMENT ENGINE
+   Pure-horizontal OR pure-vertical per segment — no diagonals.
+   axisPhase: 'x' = move horizontally first, 'y' = vertically first.
+───────────────────────────────────────────────────────────── */
+function computeAxisPhase(u) {
+  const dx = Math.abs(u.tx - u.cx);
+  const dy = Math.abs(u.ty - u.cy);
+  if (dx < 0.01)      u.axisPhase = 'y';
+  else if (dy < 0.01) u.axisPhase = 'x';
+  else u.axisPhase = CONNECTORS.some(xc => Math.abs(u.cx - xc) < 0.6) ? 'y' : 'x';
+}
+
+function axisStep(u, dt) {
+  const step = u.speed * dt;
+  if (u.axisPhase === 'x') {
+    const dx = u.tx - u.cx;
+    if (Math.abs(dx) > 0.001) { u.cx += Math.sign(dx) * Math.min(Math.abs(dx), step); }
+    else { u.cx = u.tx; u.axisPhase = 'y'; }
+  } else {
+    const dy = u.ty - u.cy;
+    if (Math.abs(dy) > 0.001) { u.cy += Math.sign(dy) * Math.min(Math.abs(dy), step); }
+    else { u.cy = u.ty; return true; }
+  }
+  return (Math.abs(u.cx-u.tx)<0.001 && Math.abs(u.cy-u.ty)<0.001);
+}
+
+/* ─────────────────────────────────────────────────────────────
+   COLLISION SYSTEM
+   Distance check every frame on all pairs.
+   On collision: explosion at midpoint, both held, EMG dispatched.
+   EMG stops ~8% short of collision point so it doesn't touch them.
+───────────────────────────────────────────────────────────── */
+const COLLISION_DIST  = 4.0;
+const PROXIMITY_DIST  = 8.0;
+const collisionCooldown = new Set();
+const proxWarnCooldown  = new Set();
+
+function entityDist(a, b) {
+  const dx = a.cx - b.cx, dy = (a.cy - b.cy) * 1.8;
+  return Math.sqrt(dx*dx + dy*dy);
+}
+
+function checkAllCollisions() {
+  const ids = Object.keys(units);
+  for (let i = 0; i < ids.length; i++) {
+    for (let j = i+1; j < ids.length; j++) {
+      const idA = ids[i], idB = ids[j];
+      const a = units[idA], b = units[idB];
+      if (a.done || b.done || a.flying || b.flying) continue;
+      const key = idA+':'+idB;
+      const d = entityDist(a, b);
+      if (d < COLLISION_DIST && !collisionCooldown.has(key)) {
+        triggerCollision(idA, idB, key);
+      } else if (d < PROXIMITY_DIST && !proxWarnCooldown.has(key)) {
+        proxWarnCooldown.add(key);
+        addLog(a.name, `⚠ PROXIMITY — ${b.name} nearby!`, 'warn');
+        setTimeout(() => proxWarnCooldown.delete(key), 4000);
+      }
+    }
+  }
+}
+
+function triggerCollision(idA, idB, key) {
+  collisionCooldown.add(key);
+  const a = units[idA], b = units[idB];
+
+  // Hold both units
+  a.held = true; b.held = true;
+  setHeldVis(idA, true); setHeldVis(idB, true);
+  setBadge(idA, 'holding', 'holding');
+  setBadge(idB, 'holding', 'holding');
+
+  // Score penalty
+  score = Math.max(0, score - 25);
+  el('scoreVal').textContent = score;
+  el('scoreVal').style.color = 'var(--red)';
+
+  // Map flash + explosion
+  el('conflictOverlay').classList.add('show');
+  const mx = (a.cx + b.cx) / 2;
+  const my = (a.cy + b.cy) / 2;
+  spawnExplosion(mx, my);
+  addLog(a.name, `💥 COLLISION with ${b.name}! −25 pts`, 'danger');
+
+  setTimeout(() => {
+    el('conflictOverlay').classList.remove('show');
+    addLog(a.name, 'Both units held — press Continue to resume', 'warn');
+    setTimeout(() => collisionCooldown.delete(key), 6000);
+  }, 2500);
+
+  // ── EMG-01 auto-dispatch ──
+  const emg = units['emg01'];
+  if (emg && !emg.done && !emg.flying && idA !== 'emg01' && idB !== 'emg01') {
+
+    const crashX = mx;
+    const crashY = my;
+
+    // Gap = distance from the NEAREST crashed plane's x to where EMG stops.
+    // 12% ≈ one full entity-width + breathing room, guaranteed no overlap.
+    const SAFE_GAP = 12;
+
+    // Which taxiway row is closer to the crash
+    const targetY = Math.abs(crashY - TWYA) < Math.abs(crashY - TWYB) ? TWYA : TWYB;
+
+    // Find which crashed plane is on EMG's approach side
+    const approachFromLeft = emg.cx <= crashX;
+
+    // The plane on EMG's side is the one closer to EMG
+    const nearPlaneX = approachFromLeft
+      ? Math.min(a.cx, b.cx)   // leftmost crashed plane
+      : Math.max(a.cx, b.cx);  // rightmost crashed plane
+
+    // Stop SAFE_GAP away from that plane's actual position
+    const stopX = approachFromLeft
+      ? Math.max(3,  nearPlaneX - SAFE_GAP)
+      : Math.min(96, nearPlaneX + SAFE_GAP);
+
+    // Store crashed plane positions so tick can hard-block EMG
+    emg._crashedA  = idA;
+    emg._crashedB  = idB;
+    emg._safeGap   = SAFE_GAP;
+
+    // Build axis-locked path: horizontal → connector vertical → horizontal to stopX
+    const emgCurX = emg.cx;
+    const emgCurY = emg.cy;
+    const nearX = CONNECTORS.reduce((best, xc) =>
+      Math.abs(xc - crashX) < Math.abs(best - crashX) ? xc : best, CONNECTORS[0]);
+
+    const emgPath = [{x: emgCurX, y: emgCurY, label:'EMG dispatch start'}];
+    if (Math.abs(emgCurX - nearX) > 0.3)
+      emgPath.push({x: nearX, y: emgCurY, label:`EMG → connector`});
+    if (Math.abs(emgCurY - targetY) > 0.3)
+      emgPath.push({x: nearX, y: targetY, label:`EMG via connector → taxiway`});
+    if (Math.abs((emgPath[emgPath.length-1]?.x ?? emgCurX) - stopX) > 0.1)
+      emgPath.push({x: stopX, y: targetY, label:`🚨 EMG on-scene`});
+
+    emg.held       = false;
+    emg.done       = false;
+    emg._emgLocked = true;
+    emg.fullPath   = emgPath;
+    emg.wpIdx      = 1;
+    emg.tx         = emgPath[Math.min(1, emgPath.length-1)].x;
+    emg.ty         = emgPath[Math.min(1, emgPath.length-1)].y;
+    emg.speed      = 9;
+    computeAxisPhase(emg);
+
+    setHeldVis('emg01', false);
+    setBadge('emg01', 'moving', '🚨 DISPATCH');
+    setCmd('emg01', 'RESPONDING');
+    setNext('emg01', `🚨 En route — stopping clear of crash`);
+    addLog('EMG-01', `🚨 Auto-dispatched — parking ${SAFE_GAP}% clear of crash`, 'danger');
+  }
+}
+
+function spawnExplosion(cx, cy) {
+  const map = el('simMap');
+  const ring = document.createElement('div');
+  ring.style.cssText = `position:absolute;left:${cx}%;top:${cy}%;
+    transform:translate(-50%,-50%);width:6px;height:6px;border-radius:50%;
+    pointer-events:none;z-index:49;
+    background:radial-gradient(circle,#ffcc00,#ff4400 50%,transparent 70%);
+    animation:ringExpand 1.6s ease-out forwards;`;
+  map.appendChild(ring);
+  const exp = document.createElement('div');
+  exp.style.cssText = `position:absolute;left:${cx}%;top:${cy}%;
+    transform:translate(-50%,-50%);font-size:2.8rem;z-index:50;
+    pointer-events:none;animation:explodeAnim 1.8s ease-out forwards;`;
+  exp.textContent = '💥';
+  map.appendChild(exp);
+  setTimeout(() => { ring.remove(); exp.remove(); }, 2000);
+}
+
+/* ─────────────────────────────────────────────────────────────
+   TAKEOFF ANIMATION
+   After Exit RWY waypoint, plane accelerates off-screen.
+   Icon grows + fades to simulate climbing away.
+───────────────────────────────────────────────────────────── */
+function startTakeoff(id, goRight) {
+  const u = units[id];
+  // goRight passed from waypoint flag, fallback to cx position
+  if (goRight === undefined) goRight = u.cx > 50;
+  u.flying = true;
+  u.done   = true;
+  u.onRwy  = false;
+  setRwyVis(id, false);
+  setBadge(id, 'taxiing', '✈ airborne');
+  setCmd(id, 'DEPARTED');
+  setNext(id, 'Airborne — departed ✈');
+  addLog(u.name, '✈ Departed — airborne!');
+
+  const e = ent(id);
+  // Fly off along the runway axis (same y = RWYY), then climb
+  e.style.transition = 'left 1.8s ease-in, top 1.4s ease-in, opacity 1.6s ease-in, transform 1.6s ease-in';
+  e.style.left      = (goRight ? 118 : -18) + '%';
+  e.style.top       = (RWYY - 10) + '%';  // climb slightly above runway line
+  e.style.opacity   = '0';
+  e.style.transform = `translate(-50%,-50%) scale(2.4) rotate(${goRight ? -15 : 165}deg)`;
+
+  completed++;
+  el('atcStats').textContent = `${TOTAL-completed} active • ${completed} completed`;
+  setTimeout(() => { e.style.display = 'none'; }, 2200);
+}
+
+/* ─────────────────────────────────────────────────────────────
+   ANIMATION LOOP
+───────────────────────────────────────────────────────────── */
+let lastTime = null;
+
+function tick(ts) {
+  if (!lastTime) lastTime = ts;
+  const dt = Math.min((ts - lastTime) / 1000, 0.08);
+  lastTime = ts;
+
+  for (const id of Object.keys(units)) {
+    const u = units[id];
+    if (u.held || u.done || u.flying) continue;
+
+    // ── Hard-stop EMG if it gets within SAFE_GAP of a crashed plane ──
+    if (id === 'emg01' && u._crashedA && u._safeGap) {
+      const pa = units[u._crashedA], pb = units[u._crashedB];
+      const gapPx = u._safeGap;
+      const tooCloseA = pa && Math.abs(u.cx - pa.cx) < gapPx && Math.abs(u.cy - pa.cy) < 7;
+      const tooCloseB = pb && Math.abs(u.cx - pb.cx) < gapPx && Math.abs(u.cy - pb.cy) < 7;
+      if (tooCloseA || tooCloseB) {
+        u.held = true;
+        u.done = false;
+        setHeldVis(id, true);
+        setBadge(id, 'holding', '🚨 on-scene');
+        setCmd(id, 'HOLD');
+        setNext(id, '🚨 On-scene — press Continue to release');
+        addLog('EMG-01', '🚨 On-scene — holding clear of crash. Press Continue.', 'warn');
+        ent(id).style.left = u.cx + '%';
+        ent(id).style.top  = u.cy + '%';
+        continue;
+      }
+    }
+
+    if (axisStep(u, dt)) {
+      // Runway state tracking
+      const nowOnRwy = Math.abs(u.cy - RWYY) < 1.5;
+      if (nowOnRwy && !u.onRwy) {
+        u.onRwy = true; setRwyVis(id, true);
+        setBadge(id, u.type==='aircraft' ? 'on-rwy' : 'crossing',
+                     u.type==='aircraft' ? 'on RWY' : 'crossing');
+      } else if (!nowOnRwy && u.onRwy) {
+        u.onRwy = false; setRwyVis(id, false);
+      }
+
+      // Advance to next waypoint
+      const nextIdx = u.wpIdx + 1;
+      if (nextIdx >= u.fullPath.length) {
+        // End of path
+        if (u._emgLocked) {
+          // EMG reached dispatch stop point — lock permanently until user presses Continue
+          u.held = true;
+          u.done = false; // keep active so Continue works
+          setHeldVis(id, true);
+          setBadge(id, 'holding', '🚨 on-scene');
+          setCmd(id, 'HOLD');
+          setNext(id, '🚨 On-scene — press Continue to release');
+          addLog('EMG-01', '🚨 On-scene — holding 2cm from crash. Press Continue to release.', 'warn');
+          // _emgLocked stays true so cmdCont knows it's a valid re-release
+        } else {
+          u.done = true; u.onRwy = false;
+          setRwyVis(id, false);
+          setBadge(id, 'waiting', 'done ✓');
+          setCmd(id, 'COMPLETE');
+          setNext(id, 'Destination reached ✓');
+          addLog(u.name, 'Reached destination ✓');
+          completed++;
+          el('atcStats').textContent = `${TOTAL-completed} active • ${completed} completed`;
+        }
+      } else {
+        const wp = u.fullPath[nextIdx];
+
+        // If plane is exiting runway and reaches the exitRwy taxiway waypoint → takeoff
+        if (u._exitingRwy && wp.exitRwy) {
+          u.cx = wp.x; u.cy = wp.y;
+          ent(id).style.left = u.cx + '%';
+          ent(id).style.top  = u.cy + '%';
+          delete u._exitingRwy;
+          startTakeoff(id, wp.goRight);
+          continue;
+        }
+
+        // Auto-takeoff at takeoff waypoint
+        if (wp.takeoff) {
+          startTakeoff(id, wp.goRight);
+          continue;
+        }
+
+        // Accelerate if we just crossed the exitRwy waypoint naturally
+        if (u.fullPath[u.wpIdx] && u.fullPath[u.wpIdx].exitRwy) {
+          u.speed *= 2.5;
+        }
+
+        u.wpIdx = nextIdx;
+        u.tx = wp.x; u.ty = wp.y;
+        computeAxisPhase(u);
+        setNext(id, wp.label);
+        if (!u.onRwy && !wp.takeoff) {
+          setBadge(id, u.type==='aircraft' ? 'taxiing' : 'moving',
+                       u.type==='aircraft' ? 'taxiing' : 'moving');
+          setCmd(id, 'CONTINUE');
+        }
+      }
+    }
+
+    ent(id).style.left = u.cx + '%';
+    ent(id).style.top  = u.cy + '%';
+  }
+
+  checkAllCollisions();
+  requestAnimationFrame(tick);
+}
+
+/* ─────────────────────────────────────────────────────────────
+   COMMANDS
+───────────────────────────────────────────────────────────── */
+function cmdHold(id) {
+  const u = units[id];
+  u.held = true;
+  setHeldVis(id, true);
+  setBadge(id, 'holding', 'holding');
+  setCmd(id, 'HOLD');
+  addLog(u.name, 'Hold — stopped');
+}
+
+function cmdCont(id) {
+  const u = units[id];
+  // Block if truly done (completed journey) unless it's a locked EMG on-scene
+  if (u.done && !u._emgLocked) return;
+  if (u.flying) return;
+  u.held = false;
+  u.done = false;
+  setHeldVis(id, false);
+  computeAxisPhase(u);
+  const onRwy = Math.abs(u.cy - RWYY) < 2;
+  if (onRwy) {
+    setRwyVis(id, true);
+    setBadge(id, u.type==='aircraft' ? 'on-rwy' : 'crossing',
+                 u.type==='aircraft' ? 'on RWY' : 'crossing');
+  } else {
+    setBadge(id, u.type==='aircraft' ? 'taxiing' : 'moving',
+                 u.type==='aircraft' ? 'taxiing' : 'moving');
+  }
+  setCmd(id, 'CONTINUE');
+  addLog(u.name, 'Continue — moving');
+}
+
+function cmdEnter(id) {
+  const u = units[id];
+  if (u.type !== 'aircraft') { addLog(u.name,'⚠ Aircraft only','warn'); return; }
+  if (u.done || u.flying) return;
+  const idx = u.fullPath.findIndex((wp,i) => i >= u.wpIdx && wp.y === RWYY);
+  if (idx === -1) { addLog(u.name,'⚠ No runway entry in path','warn'); return; }
+  u.wpIdx = idx; u.tx = u.fullPath[idx].x; u.ty = u.fullPath[idx].y;
+  computeAxisPhase(u);
+  u.held = false; setHeldVis(id, false);
+  setBadge(id, 'taxiing', 'taxiing'); setCmd(id, 'ENTER RWY');
+  addLog(u.name, `Cleared enter RWY at ALPHA x=${u.fullPath[idx].x}%`);
+}
+
+function cmdExit(id) {
+  const u = units[id];
+  if (u.type !== 'aircraft') { addLog(u.name,'⚠ Aircraft only','warn'); return; }
+  if (u.done || u.flying) return;
+  if (!u.onRwy) { addLog(u.name,'⚠ Not on runway','warn'); return; }
+
+  // ── Check for obstacles on runway ahead ──
+  const travelDir = u.tx - u.cx;
+  const obstacle = Object.keys(units).find(otherId => {
+    if (otherId === id) return false;
+    const o = units[otherId];
+    if (o.done || o.flying || o.type !== 'aircraft') return false;
+    if (Math.abs(o.cy - RWYY) > 3) return false;
+    if (Math.abs(travelDir) < 0.1) return false;
+    return Math.sign(o.cx - u.cx) === Math.sign(travelDir);
+  });
+
+  if (obstacle) {
+    addLog(u.name, `⚠ Exit blocked — ${units[obstacle].name} ahead on runway!`, 'warn');
+    u.held = true; setHeldVis(id, true);
+    setBadge(id, 'holding', 'holding');
+    return;
+  }
+
+  // ── Route along runway to the takeoff endpoint ──
+  const takeoffIdx = u.fullPath.findIndex((wp, i) => i > u.wpIdx && wp.takeoff);
+  if (takeoffIdx !== -1) {
+    const wp = u.fullPath[takeoffIdx];
+    u.wpIdx = takeoffIdx;
+    u.tx = wp.x; u.ty = wp.y;
+    u.held = false; setHeldVis(id, false);
+    computeAxisPhase(u);
+    u.speed = Math.max(u.speed, 8); // takeoff roll speed
+    setBadge(id, 'on-rwy', 'takeoff roll');
+    setCmd(id, 'EXIT RWY');
+    addLog(u.name, `Takeoff roll — departing via runway end ✈`);
+  } else {
+    startTakeoff(id, u.cx > 50);
+  }
+}
+
+
+function cmdCross(id) {
+  const u = units[id];
+  if (u.type !== 'vehicle') { addLog(u.name,'⚠ Vehicles only','warn'); return; }
+  if (u.done) return;
+  // Find next waypoint that crosses to the opposite taxiway at a connector column
+  const fromY = Math.abs(u.cy - TWYA) < Math.abs(u.cy - TWYB) ? TWYA : TWYB;
+  const toY   = fromY === TWYA ? TWYB : TWYA;
+  const idx = u.fullPath.findIndex((wp,i) =>
+    i > u.wpIdx && wp.y === toY && CONNECTORS.some(xc => Math.abs(wp.x - xc) < 1)
+  );
+  if (idx === -1) { addLog(u.name,'⚠ No crossing in path','warn'); return; }
+  u.wpIdx = idx; u.tx = u.fullPath[idx].x; u.ty = u.fullPath[idx].y;
+  computeAxisPhase(u);
+  u.held = false; setHeldVis(id, false);
+  setBadge(id, 'moving', 'moving'); setCmd(id, 'CROSS RWY');
+  addLog(u.name, `Cross via connector x=${u.fullPath[idx].x}% → ${toY===TWYA?'TWY-A':'TWY-B'}`);
+}
+
+/* ─────────────────────────────────────────────────────────────
+   LOG
+───────────────────────────────────────────────────────────── */
+function addLog(entity, action, cls='') {
+  const m = String(Math.floor(seconds/60)).padStart(2,'0');
+  const s = String(seconds%60).padStart(2,'0');
+  const li = document.createElement('li');
+  if (cls) li.className = cls;
+  li.innerHTML = `<span class="lt">[${m}:${s}]</span> <span class="le">${entity}:</span> <span class="la">${action}</span>`;
+  el('logList').prepend(li);
+}
+
+/* ─────────────────────────────────────────────────────────────
+   ANIMATION KEYFRAMES
+───────────────────────────────────────────────────────────── */
+const _sty = document.createElement('style');
+_sty.textContent = `
+@keyframes explodeAnim {
+  0%   { opacity:1; transform:translate(-50%,-50%) scale(.15); }
+  18%  { opacity:1; transform:translate(-50%,-50%) scale(2.2); }
+  65%  { opacity:.85; transform:translate(-50%,-50%) scale(1.5); }
+  100% { opacity:0;  transform:translate(-50%,-50%) scale(3); }
+}
+@keyframes ringExpand {
+  0%   { opacity:.95; width:6px; height:6px; }
+  100% { opacity:0; width:200px; height:200px; margin-left:-97px; margin-top:-97px; }
+}
+.badge.done    { background:rgba(38,208,124,.18); color:#5ef0a5; border:1px solid rgba(38,208,124,.5); }
+.badge.airborne{ background:rgba(79,195,247,.25); color:#fff;    border:1px solid rgba(79,195,247,.6); }
+`;
+document.head.appendChild(_sty);
+
+/* ─────────────────────────────────────────────────────────────
+   INIT
+───────────────────────────────────────────────────────────── */
+(function init() {
+  for (const id of Object.keys(units)) {
+    const u = units[id];
+    if (u.fullPath.length > 1) {
+      u.tx = u.fullPath[1].x; u.ty = u.fullPath[1].y; u.wpIdx = 1;
+      computeAxisPhase(u);
+    }
+    setBadge(id, 'holding', 'holding');
+    setCmd(id, 'HOLD');
+    setHeldVis(id, true);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
